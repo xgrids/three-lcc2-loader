@@ -1,0 +1,42 @@
+# Dependencies
+node_modules/
+.pnpm-store/
+
+# Logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+serve.err
+
+# Build output and caches
+dist/
+build/
+coverage/
+.nyc_output/
+.cache/
+.eslintcache
+.parcel-cache/
+.vite/
+*.tsbuildinfo
+
+# Environment files
+.env
+.env.*
+!.env.example
+
+# Editors and tools
+.vscode/
+.idea/
+.kiro/
+*.swp
+*~
+
+# OS files
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Local temporary files
+*.tmp.*

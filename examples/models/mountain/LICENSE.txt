@@ -1,0 +1,6 @@
+Title: mountain
+Author: XGrids (https://www.xgrids.com/)
+Source: PortalCam (https://www.xgrids.com/us/portalcam)
+License: CC Attribution (Creative Commons Attribution)
+License URL: http://creativecommons.org/licenses/by/4.0/
+Requirements: Author must be credited. Commercial use is allowed.

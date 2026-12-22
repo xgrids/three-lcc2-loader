@@ -1,0 +1,315 @@
+<!DOCTYPE html>
+<html lang="en">
+	<head>
+		<title>three-lcc2-loader - LCC2 Gaussian splatting</title>
+		<meta charset="utf-8">
+		<meta name="viewport" content="width=device-width, user-scalable=no, minimum-scale=1.0, maximum-scale=1.0">
+		<style>
+			body {
+				margin: 0;
+				background-color: #07080f;
+				color: #fff;
+				font-family: Monospace, monospace;
+				font-size: 13px;
+				line-height: 20px;
+				overflow: hidden;
+			}
+
+			a {
+				color: #ff0;
+			}
+
+			#info {
+				position: absolute;
+				top: 0;
+				width: 100%;
+				padding: 10px;
+				box-sizing: border-box;
+				text-align: center;
+				pointer-events: none;
+				z-index: 1;
+			}
+
+			#info a, #info small {
+				pointer-events: auto;
+			}
+
+			#info small {
+				display: block;
+			}
+
+			#status.error {
+				color: #ff6b6b;
+			}
+		</style>
+	</head>
+	<body>
+
+		<div id="info">
+			<a href="https://github.com/xgrids/LCC2Whitepaper" target="_blank" rel="noopener">LCC2</a> Gaussian splatting with
+			<a href="https://threejs.org/" target="_blank" rel="noopener">three.js</a> and three-lcc2-loader
+			<small id="status">Loading…</small>
+			<small id="license"></small>
+			<small>URL parameter: <code>?maxPoints=N</code> (maximum number of splats to load)</small>
+		</div>
+
+		<script type="importmap">
+			{
+				"imports": {
+					"three": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.webgpu.js",
+					"three/webgpu": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.webgpu.js",
+					"three/tsl": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.tsl.js",
+					"three/addons/": "https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/",
+					"three-lcc2-loader": "../src/LCC2Loader.js"
+				}
+			}
+		</script>
+
+		<script type="module">
+
+			import * as THREE from 'three/webgpu';
+
+			import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+			import { GaussianSplat } from 'three/addons/objects/GaussianSplat.js';
+			import { Inspector } from 'three/addons/inspector/Inspector.js';
+			import { LCC2Loader } from 'three-lcc2-loader';
+
+			// Models shown in the "Splat" dropdown. The first entry is loaded on start.
+			//   name            label in the dropdown, must be unique
+			//   url             path of meta.lcc2
+			//   rotation        optional, applied to the splats (LCC2 scenes are Z-up)
+			//   cameraPosition  optional, direction from the orbit target to the initial camera
+			//   cameraTarget    optional, orbit target in world space, defaults to the scene center
+			//   cameraDistance  optional, distance from the orbit target to the camera, defaults to a fit to the scene
+			//   credit          optional, shown below the title; source and sourceUrl are optional
+			const sources = {
+				moutain_lcc2: {
+					name: 'mountain (lcc2)',
+					url: './models/mountain/meta.lcc2',
+					rotation: new THREE.Euler( - Math.PI / 2, 0, 0 ),
+					cameraPosition: new THREE.Vector3( 0.7757, 0.3155, 0.5466 ),
+					cameraTarget: new THREE.Vector3( 11.555, - 2.345, - 10.262 ),
+					cameraDistance: 26.156,
+					credit: {
+						author: 'XGrids',
+						authorUrl: 'https://www.xgrids.com/',
+						source: 'PortalCam',
+						sourceUrl: 'https://www.xgrids.com/us/portalcam',
+						license: 'CC BY 4.0',
+						licenseUrl: 'http://creativecommons.org/licenses/by/4.0/'
+					}
+				},
+				light_shop_lcc2: {
+					name: 'light_shop (lcc2)',
+					url: './models/light_shop/meta.lcc2',
+					rotation: new THREE.Euler( - Math.PI / 2, 0, 0 ),
+					cameraPosition: new THREE.Vector3( 0.0237, 0.1312, - 0.9911 ),
+					cameraTarget: new THREE.Vector3( 2.7, 0.796, 1.204 ),
+					cameraDistance: 2.383,
+					credit: {
+						author: 'XGrids',
+						authorUrl: 'https://www.xgrids.com/',
+						source: 'PortalCam',
+						sourceUrl: 'https://www.xgrids.com/us/portalcam',
+						license: 'CC BY 4.0',
+						licenseUrl: 'http://creativecommons.org/licenses/by/4.0/'
+					}
+				}
+			};
+
+			const defaultCameraPosition = new THREE.Vector3( 0, 0.35, 1 );
+			const sourceNames = Object.values( sources ).map( ( source ) => source.name );
+			const params = { source: sourceNames[ 0 ] };
+			const urlParams = new URLSearchParams( location.search );
+
+			let camera, scene, renderer, controls, loader, splats;
+			let loadId = 0;
+
+			THREE.ColorManagement.workingColorSpace = THREE.SRGBColorSpace;
+
+			const status = document.getElementById( 'status' );
+
+			init().catch( showError );
+
+			function showError( e ) {
+
+				status.textContent = 'Error: ' + e.message + ( e.cause ? ' (' + e.cause.message + ')' : '' );
+				status.classList.add( 'error' );
+				console.error( e );
+
+			}
+
+			async function init() {
+
+				camera = new THREE.PerspectiveCamera( 50, window.innerWidth / window.innerHeight, 0.01, 100 );
+
+				scene = new THREE.Scene();
+				scene.background = new THREE.Color( 0x07080f );
+
+				renderer = new THREE.WebGPURenderer();
+				renderer.setPixelRatio( window.devicePixelRatio );
+				renderer.setSize( window.innerWidth, window.innerHeight );
+				renderer.inspector = new Inspector();
+				document.body.appendChild( renderer.domElement );
+
+				await renderer.init();
+
+				controls = new OrbitControls( camera, renderer.domElement );
+				controls.enableDamping = true;
+
+				window.addEventListener( 'resize', onWindowResize );
+
+				const manager = new THREE.LoadingManager();
+				manager.onProgress = ( url, loaded, total ) => {
+
+					status.textContent = `Loading files ${ loaded } / ${ total }`;
+
+				};
+
+				loader = new LCC2Loader( manager );
+
+				if ( urlParams.has( 'maxPoints' ) ) loader.maxPoints = Number( urlParams.get( 'maxPoints' ) );
+
+				const gui = renderer.inspector.createParameters( 'LCC2' );
+				gui.add( params, 'source', sourceNames ).name( 'Splat' ).onChange( ( value ) => {
+
+					loadSplatSource( getSourceByName( value ) ).catch( showError );
+
+				} );
+
+				renderer.setAnimationLoop( animate );
+
+				await loadSplatSource( getSourceByName( params.source ) );
+
+			}
+
+			async function loadSplatSource( source ) {
+
+				// Ignore the result of a load that finished after another model was selected.
+				const id = ++ loadId;
+
+				status.classList.remove( 'error' );
+				status.textContent = 'Loading ' + source.name + '…';
+
+				const start = performance.now();
+				const geometry = await loader.loadAsync( source.url );
+				const seconds = ( ( performance.now() - start ) / 1000 ).toFixed( 1 );
+
+				if ( id !== loadId ) {
+
+					geometry.dispose();
+					return;
+
+				}
+
+				disposeCurrentSplats();
+
+				splats = new GaussianSplat( geometry );
+				if ( source.rotation !== undefined ) splats.rotation.copy( source.rotation );
+				scene.add( splats );
+
+				fitCameraToSplats( splats, source );
+
+				const backend = renderer.backend.isWebGPUBackend ? 'WebGPU' : 'WebGL';
+				status.textContent = `${ geometry.getAttribute( 'position' ).count.toLocaleString() } splats loaded in ${ seconds } s ` +
+					`(${ backend })`;
+
+				updateLicenseInfo( source.credit );
+
+			}
+
+			function disposeCurrentSplats() {
+
+				if ( splats === undefined ) return;
+
+				scene.remove( splats );
+
+				// GaussianSplat has no dispose() in three.js 0.187.0, so release what is reachable.
+				if ( typeof splats.dispose === 'function' ) {
+
+					splats.dispose();
+
+				} else {
+
+					splats.geometry.dispose();
+					splats.material.dispose();
+
+				}
+
+				splats.splatGeometry.dispose();
+				splats = undefined;
+
+			}
+
+			function getSourceByName( name ) {
+
+				return Object.values( sources ).find( ( source ) => source.name === name );
+
+			}
+
+			function fitCameraToSplats( mesh, source ) {
+
+				mesh.updateWorldMatrix( true, false );
+
+				const sphere = mesh.splatGeometry.boundingSphere.clone().applyMatrix4( mesh.matrixWorld );
+				const radius = Math.max( sphere.radius, 0.01 );
+				const distance = radius / Math.sin( THREE.MathUtils.degToRad( camera.fov ) * 0.5 );
+
+				controls.minDistance = radius * 0.05;
+				controls.maxDistance = radius * 8;
+				controls.target.copy( source.cameraTarget || sphere.center );
+				camera.position.copy( source.cameraPosition || defaultCameraPosition ).normalize()
+					.multiplyScalar( source.cameraDistance ?? distance * 0.6 ).add( controls.target );
+				camera.near = Math.max( distance / 1000, 0.001 );
+				camera.far = Math.max( distance * 10, 10 );
+
+				camera.updateProjectionMatrix();
+				controls.update();
+
+			}
+
+			function updateLicenseInfo( credit ) {
+
+				const license = document.getElementById( 'license' );
+
+				if ( credit === undefined ) {
+
+					license.innerHTML = '';
+					return;
+
+				}
+
+				let html = 'Model by <a href="' + credit.authorUrl + '" target="_blank" rel="noopener">' + credit.author + '</a>';
+
+				if ( credit.source !== undefined ) {
+
+					html += credit.sourceUrl !== undefined
+						? ', via <a href="' + credit.sourceUrl + '" target="_blank" rel="noopener">' + credit.source + '</a>'
+						: ', via ' + credit.source;
+
+				}
+
+				html += '. License: <a href="' + credit.licenseUrl + '" target="_blank" rel="noopener">' + credit.license + '</a>.';
+				license.innerHTML = html;
+
+			}
+
+			function onWindowResize() {
+
+				camera.aspect = window.innerWidth / window.innerHeight;
+				camera.updateProjectionMatrix();
+
+				renderer.setSize( window.innerWidth, window.innerHeight );
+
+			}
+
+			function animate() {
+
+				controls.update();
+				renderer.render( scene, camera );
+
+			}
+
+		</script>
+	</body>
+</html>
